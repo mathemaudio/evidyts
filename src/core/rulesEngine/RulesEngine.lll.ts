@@ -21,6 +21,7 @@ import { NoSwitchFallthroughRule } from "../../rules/safety/NoSwitchFallthroughR
 import { NoImplicitPrimitiveCoercionRule } from "../../rules/safety/coercion/NoImplicitPrimitiveCoercionRule.lll"
 import { NoRogueTopLevelRule } from "../../rules/structure/NoRogueTopLevelRule.lll"
 import { OneClassPerFileRule } from "../../rules/structure/OneClassPerFileRule.lll"
+import { LawCompanionRule } from "../../rules/testing/LawCompanionRule.lll"
 import { MustHaveTestRule } from "../../rules/testing/MustHaveTestRule.lll"
 import { BaseRule } from "../BaseRule.lll"
 import { DiagnosticObject } from "../DiagnosticObject"
@@ -71,7 +72,7 @@ export class RulesEngine {
 			NoParameterMutationRule.getRule(),
 		]
 		if (!skipTestRules) {
-			rules.push(MustHaveTestRule.getRule())
+			rules.push(MustHaveTestRule.getRule(), LawCompanionRule.getRule())
 		}
 		rules.push(MustHaveExplicitReturnTypeRule.getRule())
 

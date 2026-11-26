@@ -29,6 +29,8 @@ export class ResultReporter {
 		"missing-explicit-return-type": "Value-returning declarations must declare explicit return types",
 		"test-coverage": "Test coverage debt",
 		"test-failure": "Test scenario failed",
+		"law-companion": "Invalid law companion",
+		"law-failure": "Property law failed",
 		"file-too-long": `File allowed maximum line limit is ${BreadthRuleLimits.getConfig().maxFileLines} lines. Consider splitting into smaller modules`,
 		"method-too-long": `Method body allowed maximum line limit is ${BreadthRuleLimits.getConfig().maxMethodBodyLines} lines. Consider refactoring into smaller methods`,
 		"folder-too-many-files": "Folder contains too many source files",

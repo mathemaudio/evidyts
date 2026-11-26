@@ -66,7 +66,9 @@ export class MustHaveSpecHeaderRule {
 
 						const hasMethodSpec = BaseRule.hasDecorator(method, "Spec")
 						const hasScenarioDecorator = BaseRule.hasDecorator(method, "Scenario")
-						if (!hasMethodSpec && !hasScenarioDecorator) {
+						const hasLaw = FileVariantSupport.isLawFilePath(sourceFile.getFilePath())
+							&& BaseRule.hasDecorator(method, "Law")
+						if (!hasMethodSpec && !hasScenarioDecorator && !hasLaw) {
 							diagnostics.push(
 								BaseRule.createError(
 									sourceFile.getFilePath(),

@@ -46,6 +46,10 @@ export class TargetFileScope {
 	private static collectRelatedPaths(absolutePath: string): string[] {
 		const hostPath = FileVariantSupport.getPrimaryFilePath(absolutePath)
 		const relatedPaths = hostPath === null ? FileVariantSupport.getTestFilePaths(absolutePath) : [hostPath]
+		const lawPath = FileVariantSupport.getLawFilePath(absolutePath)
+		if (lawPath !== null) {
+			relatedPaths.push(lawPath)
+		}
 		const existingRelatedPaths = relatedPaths.filter(filePath => {
 			return fs.existsSync(filePath)
 		})

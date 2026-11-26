@@ -28,6 +28,8 @@ export type RuleCode =
 	| "test-coverage"        // Project-wide test coverage debt
 	// Test runner
 	| "test-failure"         // Scenario or expect failed during execution
+	| "law-companion"         // Invalid opt-in law declaration or companion
+	| "law-failure"           // Law property could not be checked or was falsified
 	// File length
 	| "file-too-long"        // Non-test file exceeds configured maximum lines
 	// Method length

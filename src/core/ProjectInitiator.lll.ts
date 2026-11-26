@@ -144,20 +144,20 @@ export class ProjectInitiator {
 
 	@Spec("Ensures every primary file brings along all supported companions, and test files bring along their host.")
 	private enqueueCompanionFiles(filePath: string, visited: Set<string>) {
-		const variantMatch = FileVariantSupport.getVariantForFile(filePath)
-		if (!variantMatch) {
-			return
-		}
-
-		if (variantMatch.isTest) {
-			const primaryPath = FileVariantSupport.getPrimaryFilePath(filePath)
-			if (primaryPath !== null && fs.existsSync(primaryPath)) {
+		const primaryPath = FileVariantSupport.getPrimaryFilePath(filePath)
+		if (primaryPath !== null) {
+			if (fs.existsSync(primaryPath)) {
 				this.followImportsRecursively(primaryPath, visited)
 			}
 			return
 		}
 
-		for (const companionPath of FileVariantSupport.getTestFilePaths(filePath)) {
+		const companionPaths = FileVariantSupport.getTestFilePaths(filePath)
+		const lawPath = FileVariantSupport.getLawFilePath(filePath)
+		if (lawPath !== null) {
+			companionPaths.push(lawPath)
+		}
+		for (const companionPath of companionPaths) {
 			if (!fs.existsSync(companionPath)) {
 				continue
 			}
@@ -221,8 +221,7 @@ export class ProjectInitiator {
 		const absoluteTestPath = path.isAbsolute(requestedTestPath)
 			? path.resolve(requestedTestPath)
 			: path.resolve(this.projectRootDir, requestedTestPath)
-		const variant = FileVariantSupport.getVariantForFile(absoluteTestPath)
-		if (!variant?.isTest || !fs.existsSync(absoluteTestPath)) {
+		if (!FileVariantSupport.isCompanionFilePath(absoluteTestPath) || !fs.existsSync(absoluteTestPath)) {
 			return false
 		}
 

@@ -180,6 +180,11 @@ export class NoRogueTopLevelRule {
 	): void {
 		const newExpression = expressionStatement.getExpression().asKind(SyntaxKind.NewExpression)
 		if (newExpression !== undefined) {
+			if (FileVariantSupport.isLawFilePath(filePath)) {
+				diagnostics.push(BaseRule.createError(filePath,
+					"Top-level class instantiation is forbidden in law companions.", "rogue-top-level", line))
+				return
+			}
 			const message = FileVariantSupport.isTestFilePath(filePath)
 				? "Top-level class instantiation is forbidden in test files. Tests are instantiated automatically by the language."
 				: "Top-level class instantiation is allowed only as the final statement in the exact form `new ClassName()` matching the exported class."
@@ -255,7 +260,7 @@ export class NoRogueTopLevelRule {
 		statement: Statement,
 		statements: Statement[]
 	): boolean {
-		if (FileVariantSupport.isTestFilePath(sourceFile.getFilePath())) {
+		if (FileVariantSupport.isCompanionFilePath(sourceFile.getFilePath())) {
 			return false
 		}
 

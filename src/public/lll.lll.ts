@@ -24,6 +24,11 @@ export function Spec(description: string): any {
 		return target
 	} as any
 }
+/** Marks a static property factory for the EvidyTS law runner. */
+export function Law(_description: string): MethodDecorator {
+	return () => undefined
+}
+
 export function Scenario(description: string) {
 	return function (target: any, propertyKey?: string, descriptor?: PropertyDescriptor) {
 		// No-op: metadata is processed by the EvidyTS compiler

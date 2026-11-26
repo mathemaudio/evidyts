@@ -94,9 +94,9 @@ export class OneClassPerFileRule {
 		exportedTypes: import("ts-morph").TypeAliasDeclaration[]
 	): import("../../core/DiagnosticObject").DiagnosticObject[] {
 		const fileName = sourceFile.getBaseName().replace(".lll.ts", "").replace(".ts", "")
-		const isTestFile = FileVariantSupport.isTestFilePath(sourceFile.getFilePath())
+		const isCompanion = FileVariantSupport.isCompanionFilePath(sourceFile.getFilePath())
 		const exportedName = exportedClasses.length === 1 ? exportedClasses[0].getName() : exportedTypes[0].getName()
-		if (isTestFile || exportedName === fileName) {
+		if (isCompanion || exportedName === fileName) {
 			return []
 		}
 		const exportedKind = exportedClasses.length === 1 ? "class" : "type"

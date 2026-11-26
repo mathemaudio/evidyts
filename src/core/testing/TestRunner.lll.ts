@@ -402,6 +402,10 @@ export class TestRunner {
 		const requestedAbsolutePath = path.isAbsolute(requestedTestPath)
 			? path.resolve(requestedTestPath)
 			: path.resolve(this.projectRoot, requestedTestPath)
+		if (FileVariantSupport.isLawFilePath(requestedAbsolutePath)) {
+			const law = this.loader.getFiles().find(file => path.resolve(file.getFilePath()) === requestedAbsolutePath)
+			return law === undefined ? null : this.toProjectRelativePath(law.getFilePath())
+		}
 		const matchedTest = this.listTestClasses().find(testClass => path.resolve(testClass.file.getFilePath()) === requestedAbsolutePath)
 		return matchedTest?.relativeFile ?? null
 	}

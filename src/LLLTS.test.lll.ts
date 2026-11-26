@@ -570,7 +570,7 @@ export class LLLTSTest {
 		assert(summarizeInventoryCalled, "Inventory should still be collected when client tunnel mode is enabled")
 		assert(!runAllCalled, "Node-side test runner should be skipped when client tunnel mode is enabled")
 		assert(
-			!logLines.some(line => line.includes("(no tests were executed)")),
+			!logLines.some(line => line.includes("(no scenarios were executed)")),
 			"Verbose client tunnel mode should not print a misleading no-tests placeholder"
 		)
 	}
@@ -989,7 +989,7 @@ export class LLLTSTest {
 		}
 
 		assert(
-			!logLines.some(line => line.includes("(no tests were executed)")),
+			!logLines.some(line => line.includes("(no scenarios were executed)")),
 			"Verbose tunnel-only runs should not print a no-tests-executed placeholder"
 		)
 	}

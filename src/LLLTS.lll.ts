@@ -12,6 +12,8 @@ import { ProjectInitiator } from "./core/ProjectInitiator.lll"
 import { ResultReporter } from "./core/ResultReporter.lll"
 import { RulesEngine } from "./core/rulesEngine/RulesEngine.lll"
 import { TargetFileScope } from "./core/rulesEngine/TargetFileScope.lll"
+import { LawRunner } from "./core/testing/laws/LawRunner.lll"
+import { FileVariantSupport } from "./core/variants/FileVariantSupport.lll"
 import { ScenarioTimingReport } from "./core/testing/ScenarioTimingReport.lll"
 import { ScenarioWorkerPool } from "./core/testing/workers/ScenarioWorkerPool.lll"
 import { ScenarioWorkerRuntime } from "./core/testing/workers/ScenarioWorkerRuntime.lll"
@@ -122,10 +124,15 @@ export class LLLTS {
 		let clientTunnelResult: ClientTunnelRunResult | null = null
 		const diagnosticsFailedBeforeClientTunnel = allDiagnostics.some(r => r.severity === "error")
 		if (!noTests && !diagnosticsFailedBeforeClientTunnel && inventory.hasBehavioralTests && clientTunnelConfig.url !== null) {
-			clientTunnelResult = await this.runClientTunnel(clientTunnelConfig, tuningResult.tuning, selectedTestPaths, loader.getProjectRootDir(), browserShardCount)
+			const scenarioPaths = selectedTestPaths?.filter(file => !FileVariantSupport.isLawFilePath(file)) ?? null
+			clientTunnelResult = await this.runClientTunnel(clientTunnelConfig, tuningResult.tuning, scenarioPaths, loader.getProjectRootDir(), browserShardCount)
 			allDiagnostics.push(...this.mapClientTunnelResultToDiagnostics(clientTunnelResult, inventory))
 			timingReport?.appendTunnelReport(clientTunnelResult.reportJson, clientTunnelResult.timings)
 			this.printClientTunnelOutput(clientTunnelResult, verbose)
+		}
+		if (!noTests) {
+			const lawDiagnostics = await LawRunner.run(loader.getFiles(), projectPath, selectedTestPaths, verbose, scenarioTimeoutMs, results)
+			allDiagnostics.push(...lawDiagnostics)
 		}
 		// const bad = new BadExample2()
 		// console.log("Bad test 1: ", typeof bad)
@@ -630,7 +637,7 @@ export class LLLTS {
 				return
 			}
 			console.log("\n🧪 Test Execution Details")
-			console.log("  (no tests were executed)")
+			console.log("  (no scenarios were executed)")
 			return
 		}
 

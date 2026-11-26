@@ -156,6 +156,37 @@ compiler can run them through the overlay. During a behavioral browser-tunnel sc
 `await scenario.screenshot("screenshots/app-shell.png")` to save the current browser viewport to a
 project-relative path.
 
+### Optional Property Laws
+
+Add `Money.laws.lll.ts` beside `Money.lll.ts`, install `fast-check@^3.23.2` as a development dependency,
+use the no-op `Law` decorator from your local EvidyTS decorator module, and emit TypeScript as usual.
+
+```ts
+import * as fc from 'fast-check';
+import { Money } from './Money.lll.js';
+import { Law, Spec } from './lll.lll.js';
+
+@Spec('Properties of Money arithmetic.')
+export class MoneyLaws {
+  @Law('Adding zero preserves cents')
+  static zeroIsIdentity(): fc.IProperty<[number]> {
+    return fc.property(fc.integer(), cents => Money.add(cents, 0) === cents);
+  }
+}
+```
+
+The compiler discovers laws for loaded classes and runs their public static, synchronous,
+parameterless property factories in Node, even when behavioral scenarios use the browser tunnel.
+A law gets 100 generated cases with seed 42. The runner checks its time limit between cases
+(`--scenarioTimeoutMs`); it cannot stop a predicate that never returns. A failure includes the shrunk
+input and the seed and path to pass to `fc.check` or `fc.assert` when replaying.
+
+Use `--testPath src/Money.laws.lll.ts` to select that companion or `--noTests` to skip tests and laws.
+Law companions are optional, do not count toward scenario coverage, and do not replace either
+fail-safe scenario suite. They test the real runtime across generated inputs; they do not prove a
+property for all inputs. Keep the laws independent of implementation details and check that they
+reject known-bad behavior. Normal regression, integration, and browser scenarios are still useful.
+
 ### Coverage Debt
 
 EvidyTS computes coverage over primary classes. A class currently counts as covered when it has a
@@ -223,7 +254,7 @@ pnpm exec evidyts --project tsconfig.json --entry src/App.lll.ts --clientTunnel 
 pnpm exec evidyts --project tsconfig.json --entry src/App.lll.ts --clientTunnel http://localhost:54300 --clientTunnelHeaded
 ```
 
-`--testPath` runs a scenario companion **and narrows the whole report to that companion and its
+`--testPath` runs a scenario or law companion **and narrows the whole report to that companion and its
 host file**: rules still load the full import graph, but diagnostics from every other file are left out, so a
 targeted run answers about the file you asked about. Run without `--testPath` to check the whole project.
 

@@ -202,11 +202,6 @@ export class MaxFolderBreadthRule {
 
 	@Spec("Checks whether the file path represents a test file that should be excluded from breadth counts.")
 	private static isTestFile(filePath: string): boolean {
-		const variant = FileVariantSupport.getVariantForFile(filePath)
-		if (variant !== null) {
-			return variant.isTest
-		}
-
-		return filePath.endsWith(".test.ts")
+		return FileVariantSupport.isCompanionFilePath(filePath) || filePath.endsWith(".test.ts")
 	}
 }
