@@ -9,6 +9,8 @@ export type FakeRunnerState = {
 	browserClosedCount: number
 	visitedUrl?: string
 	waitForFunctionCallCount?: number
+	waitForFunctionArg?: unknown
+	waitForFunctionTimeoutMs?: number
 	exposedBindingNames?: string[]
 	screenshotPaths?: string[]
 }

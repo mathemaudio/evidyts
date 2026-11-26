@@ -95,9 +95,12 @@ export class ClientTunnelRunnerTest {
 			},
 			waitForFunction: async function waitForFunction(
 				_predicate: Parameters<Page["waitForFunction"]>[0],
-				_waitOptions?: Parameters<Page["waitForFunction"]>[1]
+				pageFunctionArg?: Parameters<Page["waitForFunction"]>[1],
+				waitOptions?: Parameters<Page["waitForFunction"]>[2]
 			): Promise<void> {
 				state.waitForFunctionCallCount = (state.waitForFunctionCallCount ?? 0) + 1
+				state.waitForFunctionArg = pageFunctionArg
+				state.waitForFunctionTimeoutMs = waitOptions?.timeout
 				if (options.waitError !== undefined) {
 					if (options.progressBindingPayload !== undefined) {
 						await exposedBindings.FIXED_llltsReportProgress?.(options.progressBindingPayload)
@@ -199,6 +202,48 @@ export class ClientTunnelRunnerTest {
 		const result = await fixture.runner.run({ url: "http://localhost:3000", headed: false, timeoutMs: 60000, projectRoot: process.cwd() })
 		assert(result.status === "failed", "Expected tunnel result to fail when report ends with failed")
 		assert(!!result.reportText && result.reportText.includes("Some Failed"), "Expected failed run to include report text")
+	}
+
+	@Scenario("Forwards testTimeoutMs as the wait option instead of the page-function argument")
+	static async forwardsTestTimeoutAsWaitOption(subjectFactory: SubjectFactory<unknown>, scenario: ScenarioParameter): Promise<void> {
+		const input = scenario.input
+		const assert: AssertFn = scenario.assert
+		const waitFor: WaitForFn = scenario.waitFor
+		const fixture = this.createRunner({
+			reportText: "## src/App.test.lll.ts\n- scenario one: passed\n\nAll client behavioral tests passed"
+		})
+		const result = await fixture.runner.run({
+			url: "http://localhost:3000",
+			headed: false,
+			timeoutMs: 60000,
+			testTimeoutMs: 300000,
+			projectRoot: process.cwd()
+		})
+		assert(result.status === "passed", "Expected the run to pass so the wait options can be inspected")
+		assert(
+			fixture.state.waitForFunctionTimeoutMs === 300000,
+			"Playwright takes wait options third, so testTimeoutMs must arrive in the options slot"
+		)
+		assert(
+			fixture.state.waitForFunctionArg === undefined,
+			"The report predicate takes no argument, so the second slot must stay empty"
+		)
+	}
+
+	@Scenario("Falls back to the default suite timeout when no testTimeoutMs is configured")
+	static async fallsBackToDefaultWaitOption(subjectFactory: SubjectFactory<unknown>, scenario: ScenarioParameter): Promise<void> {
+		const input = scenario.input
+		const assert: AssertFn = scenario.assert
+		const waitFor: WaitForFn = scenario.waitFor
+		const fixture = this.createRunner({
+			reportText: "## src/App.test.lll.ts\n- scenario one: passed\n\nAll client behavioral tests passed"
+		})
+		const result = await fixture.runner.run({ url: "http://localhost:3000", headed: false, timeoutMs: 60000, projectRoot: process.cwd() })
+		assert(result.status === "passed", "Expected the run to pass so the wait options can be inspected")
+		assert(
+			fixture.state.waitForFunctionTimeoutMs === 600000,
+			"An unconfigured suite must wait on the resolved default rather than the Playwright 30s default"
+		)
 	}
 
 	@Scenario("Returns timeout when waitForFunction times out")

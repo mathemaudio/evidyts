@@ -95,6 +95,7 @@ export class ClientTunnelRunner {
 			timeoutPhase = "scenario"
 			await page.waitForFunction(
 				() => typeof (globalThis as typeof globalThis & { FIXED_llltsLastRunReport?: unknown }).FIXED_llltsLastRunReport === "string",
+				undefined,
 				{ timeout: testTimeoutMs }
 			)
 
