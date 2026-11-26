@@ -2,25 +2,24 @@
 
 [EvidyTS](https://evidype.com/evidyts) is a stricter TypeScript dialect/compiler for AI-generated software.
 
-It keeps the syntax large language models already know, then moves the parts of engineering that are
-easy to forget into deterministic compiler pressure: visible specs, predictable structure, companion
-tests, browser-verified behavior, and hard limits that keep projects from turning into a cleanup
-project after the first demo.
+It keeps the syntax large language models already know and puts testing into the language: visible
+specs, predictable structure, companion tests, and behavior checked in a real browser. What is
+missing or failing comes back as a compiler error the agent can fix.
 
-[Evidype](https://evidype.com/) is the VS Code AI coding agent.
+[Evidype](https://evidype.com/) is the VS Code extension for validating an idea, coding it, and
+reaching users. Its Coding mode writes in EvidyTS.
 
 ## Why This Exists
 
-AI can generate code quickly. That is useful, but speed alone does not keep a system coherent.
-Ordinary TypeScript gives the model many places to hide complexity: loose top-level helpers,
-oversized files, ambiguous truthiness, missing return contracts, weak test pressure, and duplicated
-concepts spread across a growing project.
+Today's models can build and maintain complex projects in almost any language, including plain
+TypeScript. What they need is testing, and tools for testing.
 
-EvidyTS makes those habits harder.
+You can set that up yourself in any stack. EvidyTS makes it part of the language instead: one way to
+state intent, one way to write and find tests, and one command that checks the code and runs the
+scenarios.
 
 The goal is not novelty. Every valid EvidyTS file is still valid TypeScript. The goal is familiar
-syntax with stricter defaults, so the model spends less attention choosing between equivalent
-patterns and more attention on structure, behavior, and tests.
+syntax with the tests built in, so more of the checking happens before a person has to look.
 
 ## The Core Idea
 
@@ -202,9 +201,8 @@ pnpm run build
 EvidyTS computes coverage over primary classes. A class currently counts as covered when it has a
 valid companion with at least one static `@Scenario`.
 
-Coverage debt is reported as the project grows. At lower levels it is visible pressure. At the
-failure threshold it becomes a compile error. The point is simple: quality debt should not stay
-quiet until the project is already hard to repair.
+Coverage debt is reported as the project grows. At lower levels it is a visible reminder. At the
+failure threshold it becomes a compile error. The point is simple: a missing test should be visible.
 
 ### Fail-Safe Mode
 
