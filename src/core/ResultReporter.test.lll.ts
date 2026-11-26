@@ -70,4 +70,47 @@ export class ResultReporterTest {
 			"Reporter should hide synthetic line 1 prefixes for breadth diagnostics"
 		)
 	}
+
+	@Scenario("Scoped runs name the files they checked")
+	static async scopedRunsNameCheckedFiles(subjectFactory: SubjectFactory<unknown>, scenario: ScenarioParameter) {
+		const assert: AssertFn = scenario.assert
+		const originalLog = console.log
+		const logLines: string[] = []
+		console.log = (...args: unknown[]) => {
+			logLines.push(args.map(arg => String(arg)).join(" "))
+		}
+
+		const reporter = new ResultReporter("./tsconfig.json")
+		const warning: DiagnosticObject = {
+			file: "src/Codec.test.lll.ts",
+			message: "Line is 204 characters wide",
+			severity: "warning",
+			line: 12,
+			ruleCode: "line-too-wide"
+		}
+		try {
+			reporter.print([], { scopeNote: "src/Codec.test.lll.ts" })
+			reporter.print([warning], { scopeNote: "src/Codec.test.lll.ts" })
+			reporter.print([])
+		} finally {
+			console.log = originalLog
+		}
+
+		assert(
+			logLines.some(line => line.includes("No issues found in src/Codec.test.lll.ts")),
+			"A clean scoped run should name the files it checked"
+		)
+		assert(
+			logLines.some(line => line.includes("Other files were not checked in this targeted run")),
+			"A scoped run should say that the rest of the project was not checked"
+		)
+		assert(
+			logLines.some(line => line.includes("No errors in src/Codec.test.lll.ts")),
+			"A scoped run that reported warnings should claim no errors, not no issues"
+		)
+		assert(
+			logLines.some(line => line.trim() === "✅ No issues found."),
+			"An unscoped run should keep its original success line"
+		)
+	}
 }

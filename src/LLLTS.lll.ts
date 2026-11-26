@@ -2,6 +2,8 @@
 import type { ClientTunnelConfig } from "./ClientTunnelConfig"
 import { LoadStrategy } from "./LoadStrategy"
 import type { MainResult } from "./MainResult"
+import type { NodeTestRunInput } from "./NodeTestRunInput"
+import type { NodeTestRunOutcome } from "./NodeTestRunOutcome"
 import type { RunTuning } from "./RunTuning"
 import type { ServerModeConfig } from "./ServerModeConfig"
 import packageJson from "../package.json"
@@ -9,6 +11,7 @@ import { BaseRule } from "./core/BaseRule.lll"
 import { ProjectInitiator } from "./core/ProjectInitiator.lll"
 import { ResultReporter } from "./core/ResultReporter.lll"
 import { RulesEngine } from "./core/rulesEngine/RulesEngine.lll"
+import { TargetFileScope } from "./core/rulesEngine/TargetFileScope.lll"
 import { ScenarioTimingReport } from "./core/testing/ScenarioTimingReport.lll"
 import { ScenarioWorkerPool } from "./core/testing/workers/ScenarioWorkerPool.lll"
 import { ScenarioWorkerRuntime } from "./core/testing/workers/ScenarioWorkerRuntime.lll"
@@ -45,12 +48,12 @@ export class LLLTS {
 		const timingsFilePath = this.parseTimingsFilePath(args)
 		const noTests = this.hasFlag(args, "--noTests")
 		const failSafeMode = this.hasFlag(args, "--fail-safe")
-		const testPathResult = this.parseOptionalArgValue(args, "--testPath")
+		const testPathResult = this.parseTestPaths(args)
 		if (!testPathResult.valid) {
 			console.error(`\n❌ ${testPathResult.error}`)
 			return { mode: "compile", exitCode: 1 }
 		}
-		const requestedTestPath = testPathResult.value
+		const requestedTestPaths = testPathResult.value
 		const tuningResult = this.parseRunTuning(args)
 		if (!tuningResult.valid) {
 			console.error(`\n❌ ${tuningResult.error}`)
@@ -71,49 +74,45 @@ export class LLLTS {
 		let loader: ProjectInitiator
 		try {
 			loader = new ProjectInitiator(projectPath, loadStrategy, entryFile)
-			if (requestedTestPath !== null) {
-				loader.addTargetTestFile(requestedTestPath)
+			if (requestedTestPaths !== null) {
+				for (const requestedTestPath of requestedTestPaths) {
+					loader.addTargetTestFile(requestedTestPath)
+				}
 			}
 		} catch (error) {
 			console.error(`\n❌ ${error instanceof Error ? error.message : String(error)}`)
 			return { mode: "compile", exitCode: 1 }
 		}
 
+		const targetScope = this.createTargetScope(requestedTestPaths, loader.getProjectRootDir())
 		const ruleEngine = new RulesEngine(loader)
 		const results = ruleEngine.runAll({
 			skipTestRules: noTests,
 			skipTestCoverageDebt: noTests,
-			failSafeMode
+			failSafeMode,
+			targetScope
 		})
 
-		let inventory: TestInventorySummary = {
-			hasBehavioralTests: false,
-			behavioralTests: []
-		}
-		let scenarioDiagnostics: import("./core/DiagnosticObject").DiagnosticObject[] = []
-		let reports: TestReport[] = []
-		let selectedTestPath: string | null = null
 		const skipNodeTestExecution = clientTunnelConfig.url !== null
-		let browserShardCount = 1
 		const timingReport = timings ? new ScenarioTimingReport(timingsFilePath) : null
 		timingReport?.begin()
-		if (!noTests) {
-			const testRunner = new TestRunner(loader, projectPath)
-			selectedTestPath = requestedTestPath === null ? null : testRunner.resolveTestPath(requestedTestPath)
-			if (requestedTestPath !== null && selectedTestPath === null) {
-				scenarioDiagnostics.push(this.createTestPathNotFoundDiagnostic(requestedTestPath))
-			} else {
-				inventory = testRunner.summarizeInventory(selectedTestPath)
-				if (skipNodeTestExecution) {
-					browserShardCount = testRunner.planBrowserShards(selectedTestPath, workerCount)
-				} else {
-					timingReport?.appendSection("Unit scenario timings (node)")
-					const testRunResult = await testRunner.runAll(testTimeoutMs, selectedTestPath, scenarioTimeoutMs, workerCount, row => timingReport?.appendScenario(row))
-					scenarioDiagnostics = testRunResult.diagnostics
-					reports = testRunResult.reports
-				}
-			}
-		}
+		const nodeRun = noTests
+			? this.createEmptyNodeTestRun()
+			: await this.runNodeTests({
+				loader,
+				projectPath,
+				requestedTestPaths,
+				skipNodeTestExecution,
+				testTimeoutMs,
+				scenarioTimeoutMs,
+				workerCount,
+				timingReport
+			})
+		const inventory = nodeRun.inventory
+		const scenarioDiagnostics = nodeRun.scenarioDiagnostics
+		const reports = nodeRun.reports
+		const selectedTestPaths = nodeRun.selectedTestPaths
+		const browserShardCount = nodeRun.browserShardCount
 
 		const allDiagnostics = [...results, ...scenarioDiagnostics]
 		if (!noTests && inventory.hasBehavioralTests && clientTunnelConfig.url === null) {
@@ -123,7 +122,7 @@ export class LLLTS {
 		let clientTunnelResult: ClientTunnelRunResult | null = null
 		const diagnosticsFailedBeforeClientTunnel = allDiagnostics.some(r => r.severity === "error")
 		if (!noTests && !diagnosticsFailedBeforeClientTunnel && inventory.hasBehavioralTests && clientTunnelConfig.url !== null) {
-			clientTunnelResult = await this.runClientTunnel(clientTunnelConfig, tuningResult.tuning, selectedTestPath, loader.getProjectRootDir(), browserShardCount)
+			clientTunnelResult = await this.runClientTunnel(clientTunnelConfig, tuningResult.tuning, selectedTestPaths, loader.getProjectRootDir(), browserShardCount)
 			allDiagnostics.push(...this.mapClientTunnelResultToDiagnostics(clientTunnelResult, inventory))
 			timingReport?.appendTunnelReport(clientTunnelResult.reportJson, clientTunnelResult.timings)
 			this.printClientTunnelOutput(clientTunnelResult, verbose)
@@ -137,7 +136,7 @@ export class LLLTS {
 			this.printTestSummary(reports, inventory.hasBehavioralTests, skipNodeTestExecution)
 		}
 		timingReport?.finish()
-		reporter.print(allDiagnostics, { suppressSuccessMessage: tunnelFailed })
+		reporter.print(allDiagnostics, { suppressSuccessMessage: tunnelFailed, scopeNote: targetScope?.describe() ?? null })
 		if (tunnelFailed) {
 			console.error("\n❌ Behavioral tests failed.")
 		}
@@ -146,11 +145,75 @@ export class LLLTS {
 		return { mode: "compile", exitCode: diagnosticsFailed || tunnelFailed ? 1 : 0 }
 	}
 
+	@Spec("Describes a run that executed no Node tests, so the caller still has an inventory and an empty report set.")
+	private static createEmptyNodeTestRun(): NodeTestRunOutcome {
+		return {
+			inventory: { hasBehavioralTests: false, behavioralTests: [] },
+			scenarioDiagnostics: [],
+			reports: [],
+			selectedTestPaths: null,
+			browserShardCount: 1
+		}
+	}
+
+	@Spec("Resolves the requested test files, then either runs them on Node or sizes the browser shards that will.")
+	private static async runNodeTests(input: NodeTestRunInput): Promise<NodeTestRunOutcome> {
+		const testRunner = new TestRunner(input.loader, input.projectPath)
+		const resolvedPaths = input.requestedTestPaths === null
+			? null
+			: this.resolveRequestedTestPaths(testRunner, input.requestedTestPaths)
+		const selectedTestPaths = resolvedPaths === null ? null : resolvedPaths.resolved
+		const empty = this.createEmptyNodeTestRun()
+		if (resolvedPaths !== null && resolvedPaths.missing.length > 0) {
+			return {
+				...empty,
+				selectedTestPaths,
+				scenarioDiagnostics: resolvedPaths.missing.map(missingPath => this.createTestPathNotFoundDiagnostic(missingPath))
+			}
+		}
+		const inventory = testRunner.summarizeInventory(selectedTestPaths)
+		if (input.skipNodeTestExecution) {
+			return {
+				...empty,
+				inventory,
+				selectedTestPaths,
+				browserShardCount: testRunner.planBrowserShards(selectedTestPaths, input.workerCount)
+			}
+		}
+		input.timingReport?.appendSection("Unit scenario timings (node)")
+		const testRunResult = await testRunner.runAll(
+			input.testTimeoutMs,
+			selectedTestPaths,
+			input.scenarioTimeoutMs,
+			input.workerCount,
+			row => input.timingReport?.appendScenario(row)
+		)
+		return {
+			...empty,
+			inventory,
+			selectedTestPaths,
+			scenarioDiagnostics: testRunResult.diagnostics,
+			reports: testRunResult.reports
+		}
+	}
+
+	// A targeted run answers about the file it was given. Rules still load the whole import graph, but
+	// reporting every other file's line widths back would bury the one file that was actually asked about.
+	@Spec("Builds the file scope announced for a targeted run, or null when the whole project is checked.")
+	private static createTargetScope(requestedTestPaths: string[] | null, projectRootDir: string): TargetFileScope | null {
+		if (requestedTestPaths === null) {
+			return null
+		}
+		const scope = new TargetFileScope(requestedTestPaths, projectRootDir)
+		console.log(`Scope: ${scope.describe()} (other files are not checked in a targeted run)`)
+		return scope
+	}
+
 	@Spec("Runs the behavioral browser tunnel with the resolved timeouts for this compile run.")
 	private static async runClientTunnel(
 		clientTunnelConfig: ClientTunnelConfig,
 		tuning: RunTuning,
-		selectedTestPath: string | null,
+		selectedTestPaths: string[] | null,
 		projectRoot: string,
 		shardCount: number
 	): Promise<ClientTunnelRunResult> {
@@ -160,7 +223,7 @@ export class LLLTS {
 			timeoutMs: clientTunnelConfig.timeoutMs,
 			testTimeoutMs: tuning.testTimeoutMs,
 			scenarioTimeoutMs: tuning.scenarioTimeoutMs,
-			testPath: selectedTestPath,
+			testPaths: selectedTestPaths,
 			projectRoot,
 			shardCount
 		})
@@ -188,6 +251,26 @@ export class LLLTS {
 				workerCount: workerCountResult.value
 			}
 		}
+	}
+
+	@Spec("Resolves every requested test path, separating the ones that match a discovered companion from the ones that do not.")
+	private static resolveRequestedTestPaths(
+		testRunner: TestRunner,
+		requestedTestPaths: string[]
+	): { resolved: string[]; missing: string[] } {
+		const resolved: string[] = []
+		const missing: string[] = []
+		for (const requestedTestPath of requestedTestPaths) {
+			const match = testRunner.resolveTestPath(requestedTestPath)
+			if (match === null) {
+				missing.push(requestedTestPath)
+				continue
+			}
+			if (!resolved.includes(match)) {
+				resolved.push(match)
+			}
+		}
+		return { resolved, missing }
 	}
 
 	@Spec("Builds a compile diagnostic when --testPath does not match a discovered companion test file.")
@@ -310,7 +393,34 @@ export class LLLTS {
 		}
 	}
 
-	@Spec("Parses an optional flag value and validates non-empty argument text.")
+	@Spec("Collects every --testPath value, allowing the flag to repeat and to carry comma-separated paths.")
+	private static parseTestPaths(args: string[]): { valid: true; value: string[] | null } | { valid: false; error: string } {
+		const collected: string[] = []
+		const seen = new Set<string>()
+		for (let i = 0; i < args.length; i += 1) {
+			if (args[i] !== "--testPath") {
+				continue
+			}
+			if (i + 1 >= args.length || args[i + 1].startsWith("--")) {
+				return { valid: false, error: "Missing value for --testPath." }
+			}
+			// One flag may carry several comma-separated paths, and the flag may also be repeated.
+			const values = args[i + 1].split(",").map(value => value.trim()).filter(value => value.length > 0)
+			if (values.length === 0) {
+				return { valid: false, error: "Missing value for --testPath." }
+			}
+			for (const value of values) {
+				if (seen.has(value)) {
+					continue
+				}
+				seen.add(value)
+				collected.push(value)
+			}
+		}
+		return { valid: true, value: collected.length === 0 ? null : collected }
+	}
+
+	@Spec("Reads one optional flag value from the argument list.")
 	private static parseOptionalArgValue(args: string[], flag: string): { valid: true; value: string | null } | { valid: false; error: string } {
 		const i = args.lastIndexOf(flag)
 		if (i < 0) {

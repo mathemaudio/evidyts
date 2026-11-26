@@ -223,6 +223,10 @@ pnpm exec evidyts --project tsconfig.json --entry src/App.lll.ts --clientTunnel 
 pnpm exec evidyts --project tsconfig.json --entry src/App.lll.ts --clientTunnel http://localhost:54300 --clientTunnelHeaded
 ```
 
+`--testPath` runs a scenario companion **and narrows the whole report to that companion and its
+host file**: rules still load the full import graph, but diagnostics from every other file are left out, so a
+targeted run answers about the file you asked about. Run without `--testPath` to check the whole project.
+
 The package also exposes:
 
 - `evidyts` for compile/check mode

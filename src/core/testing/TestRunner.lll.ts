@@ -31,7 +31,7 @@ import type { ScenarioParameter, SubjectFactory } from "../../public/lll.lll"
 //
 @Spec("Executes unit scenarios inside supported companion test classes and summarizes behavioral test inventory.")
 export class TestRunner {
-	private readonly testClassCache = new Map<string | null, TestClassRecord[]>()
+	private readonly testClassCache = new Map<string, TestClassRecord[]>()
 	private readonly projectRoot: string
 	private readonly outputLocator: CompiledOutputLocator
 
@@ -45,21 +45,21 @@ export class TestRunner {
 	@Spec("Executes every discovered test class and returns diagnostics.")
 	public async runAll(
 		testTimeoutMs = 600000,
-		testPath: string | null = null,
+		testPaths: readonly string[] | null = null,
 		scenarioTimeoutMs = 15000,
 		workerCount = 1,
 		onScenarioFinished: (row: ScenarioTimingRow) => void = () => undefined
 	): Promise<TestRunnerResult> {
-		const unitScenarioCount = this.countScenarios(testPath, "unit")
+		const unitScenarioCount = this.countScenarios(testPaths, "unit")
 		const effectiveWorkerCount = ScenarioWorkerPool.resolveWorkerCount(workerCount, unitScenarioCount)
 		this.announceWorkerCount(effectiveWorkerCount, unitScenarioCount, workerCount > 0)
 		if (effectiveWorkerCount > 1) {
-			return await this.runAllInWorkers(testPath, scenarioTimeoutMs, effectiveWorkerCount, onScenarioFinished)
+			return await this.runAllInWorkers(testPaths, scenarioTimeoutMs, effectiveWorkerCount, onScenarioFinished)
 		}
 		const diagnostics: DiagnosticObject[] = []
 		const reports: TestReport[] = []
 		const testRunStartedAt = Date.now()
-		const testClasses = this.listTestClasses(testPath)
+		const testClasses = this.listTestClasses(testPaths)
 
 		for (const testClass of testClasses) {
 			const { file, exportedClass, className, relativeFile } = testClass
@@ -174,17 +174,21 @@ export class TestRunner {
 	}
 
 	@Spec("Sizes and announces the browser shards the tunnel will run, one isolated context per shard.")
-	public planBrowserShards(testPath: string | null, requestedWorkerCount: number): number {
+	public planBrowserShards(testPaths: readonly string[] | null, requestedWorkerCount: number): number {
 		// The page only serves this project's own companions, unlike a node run, which executes the whole import graph.
-		const scenarioCount = this.countScenarios(testPath, null, true)
+		const scenarioCount = this.countScenarios(testPaths, null, true)
 		if (scenarioCount === 0) {
 			return 1
 		}
 		// Browser sharding stays opt-in: it removes the warm shared page that order-dependent scenarios silently rely on,
 		// so a suite has to be proven isolation-clean before a default could safely spread it across contexts.
-		// Shards are split by test file, so a suite can never be spread thinner than one file per shard.
+		// Multi-file runs split by file, which keeps one file's scenarios together on one page. A run that cannot be
+		// split that way - a targeted run naming a single file - splits by scenario
+		// instead, so the mode agents are told to prefer is not the one mode that can never use its workers.
+		const testFileCount = this.countProjectTestFiles(testPaths)
+		const splittableUnitCount = testFileCount > 1 ? testFileCount : scenarioCount
 		const shardCount = requestedWorkerCount > 0
-			? ScenarioWorkerPool.resolveWorkerCount(requestedWorkerCount, this.countProjectTestFiles(testPath))
+			? ScenarioWorkerPool.resolveWorkerCount(requestedWorkerCount, splittableUnitCount)
 			: 1
 		const source = requestedWorkerCount > 0 ? "requested" : "serial"
 		console.log(`Scenario workers: ${String(shardCount)} (${source}, ${String(scenarioCount)} browser scenarios)`)
@@ -192,9 +196,9 @@ export class TestRunner {
 	}
 
 	@Spec("Counts this project's own runnable test files, which are the units a browser shard is split by.")
-	private countProjectTestFiles(testPath: string | null): number {
+	private countProjectTestFiles(testPaths: readonly string[] | null): number {
 		let fileCount = 0
-		for (const testClass of this.listTestClasses(testPath)) {
+		for (const testClass of this.listTestClasses(testPaths)) {
 			const hasScenarios = this.getScenarioMethods(testClass.exportedClass).length > 0
 			if (!hasScenarios || this.getTestTypeLiteral(testClass.exportedClass) === null) {
 				continue
@@ -208,9 +212,9 @@ export class TestRunner {
 	}
 
 	@Spec("Counts runnable scenarios, optionally of one test type and only inside this project, to size a run before it starts.")
-	private countScenarios(testPath: string | null, requiredTestType: string | null, insideProjectOnly = false): number {
+	private countScenarios(testPaths: readonly string[] | null, requiredTestType: string | null, insideProjectOnly = false): number {
 		let scenarioCount = 0
-		for (const testClass of this.listTestClasses(testPath)) {
+		for (const testClass of this.listTestClasses(testPaths)) {
 			const testType = this.getTestTypeLiteral(testClass.exportedClass)
 			if (testType === null || (requiredTestType !== null && testType !== requiredTestType)) {
 				continue
@@ -225,14 +229,14 @@ export class TestRunner {
 
 	@Spec("Executes unit scenarios across worker processes and merges their results in discovery order.")
 	private async runAllInWorkers(
-		testPath: string | null,
+		testPaths: readonly string[] | null,
 		scenarioTimeoutMs: number,
 		workerCount: number,
 		onScenarioFinished: (row: ScenarioTimingRow) => void
 	): Promise<TestRunnerResult> {
 		const diagnostics: DiagnosticObject[] = []
 		const reports: TestReport[] = []
-		const bindings = this.buildScenarioJobs(testPath, diagnostics, reports, scenarioTimeoutMs)
+		const bindings = this.buildScenarioJobs(testPaths, diagnostics, reports, scenarioTimeoutMs)
 		if (bindings.length === 0) {
 			return { diagnostics, reports }
 		}
@@ -282,13 +286,13 @@ export class TestRunner {
 
 	@Spec("Turns discovered unit scenarios into dispatchable worker jobs bound to their report slots.")
 	private buildScenarioJobs(
-		testPath: string | null,
+		testPaths: readonly string[] | null,
 		diagnostics: DiagnosticObject[],
 		reports: TestReport[],
 		scenarioTimeoutMs: number
 	): ScenarioJobBinding[] {
 		const bindings: ScenarioJobBinding[] = []
-		for (const testClass of this.listTestClasses(testPath)) {
+		for (const testClass of this.listTestClasses(testPaths)) {
 			const { file, exportedClass, className, relativeFile } = testClass
 			const scenarioEntries = this.getScenarioMethods(exportedClass)
 			const testType = scenarioEntries.length === 0 ? null : this.getTestTypeLiteral(exportedClass)
@@ -359,9 +363,9 @@ export class TestRunner {
 	}
 
 	@Spec("Builds deterministic inventory data for behavioral test classes.")
-	public summarizeInventory(testPath: string | null = null): TestInventorySummary {
+	public summarizeInventory(testPaths: readonly string[] | null = null): TestInventorySummary {
 		const behavioralTests: BehavioralTestReference[] = []
-		const testClasses = this.listTestClasses(testPath)
+		const testClasses = this.listTestClasses(testPaths)
 
 		for (const testClass of testClasses) {
 			const testType = this.getTestTypeLiteral(testClass.exportedClass)
@@ -422,8 +426,9 @@ export class TestRunner {
 	}
 
 	@Spec("Collects executable test classes from discovered companion test files in deterministic order.")
-	private listTestClasses(testPath: string | null = null): TestClassRecord[] {
-		const cached = this.testClassCache.get(testPath)
+	private listTestClasses(testPaths: readonly string[] | null = null): TestClassRecord[] {
+		const cacheKey = testPaths === null ? "\u0000all" : [...testPaths].join("\n")
+		const cached = this.testClassCache.get(cacheKey)
 		if (cached !== undefined) {
 			return cached
 		}
@@ -465,10 +470,11 @@ export class TestRunner {
 			}
 			return a.className.localeCompare(b.className)
 		})
-		const selectedRecords = testPath === null
+		const requestedFiles = testPaths === null ? null : new Set(testPaths)
+		const selectedRecords = requestedFiles === null
 			? sortedRecords
-			: sortedRecords.filter(record => record.relativeFile === testPath)
-		this.testClassCache.set(testPath, selectedRecords)
+			: sortedRecords.filter(record => requestedFiles.has(record.relativeFile))
+		this.testClassCache.set(cacheKey, selectedRecords)
 		return selectedRecords
 	}
 

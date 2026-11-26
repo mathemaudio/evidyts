@@ -513,12 +513,31 @@ export class ClientTunnelRunnerTest {
 			timeoutMs: 60000,
 			testTimeoutMs: 600000,
 			scenarioTimeoutMs: 40000,
-			testPath: "src/App.test.lll.ts",
+			testPaths: ["src/App.test.lll.ts"],
 			projectRoot: process.cwd()
 		})
 		assert(
 			fixture.state.visitedUrl === "http://localhost:3000/tunnel?automatic=true&stepTimeoutMs=40000&testPath=src%2FApp.test.lll.ts",
 			"Expected the selected test path in the automatic browser URL"
+		)
+	}
+
+	@Scenario("Forwards every selected test path to the automatic browser overlay")
+	static async forwardsManySelectedTestPaths(subjectFactory: SubjectFactory<unknown>, scenario: ScenarioParameter): Promise<void> {
+		const assert: AssertFn = scenario.assert
+		const fixture = this.createRunner()
+		await fixture.runner.run({
+			url: "http://localhost:3000/tunnel",
+			headed: false,
+			timeoutMs: 60000,
+			testTimeoutMs: 600000,
+			scenarioTimeoutMs: 40000,
+			testPaths: ["src/App.test.lll.ts", "src/Editor.test.lll.ts"],
+			projectRoot: process.cwd()
+		})
+		assert(
+			fixture.state.visitedUrl === "http://localhost:3000/tunnel?automatic=true&stepTimeoutMs=40000&testPath=src%2FApp.test.lll.ts&testPath=src%2FEditor.test.lll.ts",
+			"Every requested file should reach the overlay as its own testPath parameter"
 		)
 	}
 

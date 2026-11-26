@@ -1,7 +1,11 @@
+import * as path from "path";
 import "./LLLTS.lll";
 import { LLLTS } from "./LLLTS.lll.js";
+import type { StubTunnelRunInput } from "./StubTunnelRunInput.js";
 import type { RuleCode } from "./core/rulesEngine/RuleCode.js";
 import { RulesEngine } from "./core/rulesEngine/RulesEngine.lll.js";
+import type { RulesEngineRunOptions } from "./core/rulesEngine/RulesEngineRunOptions.js";
+import type { TargetFileScope } from "./core/rulesEngine/TargetFileScope.lll.js";
 import { TestRunner } from "./core/testing/TestRunner.lll.js";
 import { ClientTunnelRunner } from "./core/tunnel/ClientTunnelRunner.lll.js";
 import type { ClientTunnelRunResult } from "./core/tunnel/ClientTunnelRunResult.js";
@@ -22,8 +26,9 @@ export class LLLTSTest {
 		input: {
 			hasBehavioralTests: boolean
 			ruleDiagnostics?: Array<{ severity: "error" | "warning" | "notice"; file: string; message: string; ruleCode: RuleCode; line?: number }>
-			testRunner?: (testTimeoutMs: number, testPath: string | null) => void
-			tunnelRunner?: (runInput: { url: string; headed: boolean; timeoutMs: number; testTimeoutMs?: number; testPath?: string | null; projectRoot: string }) => Promise<ClientTunnelRunResult>
+			ruleOptions?: (options: RulesEngineRunOptions) => void
+			testRunner?: (testTimeoutMs: number, testPaths: readonly string[] | null) => void
+			tunnelRunner?: (runInput: StubTunnelRunInput) => Promise<ClientTunnelRunResult>
 		},
 		callback: () => Promise<void>
 	): Promise<void> {
@@ -33,7 +38,8 @@ export class LLLTSTest {
 		const originalRunAll = TestRunner.prototype.runAll
 		const originalTunnelRun = ClientTunnelRunner.prototype.run
 
-		RulesEngine.prototype.runAll = function stubRulesRunAll(options: { skipTestRules?: boolean; skipTestCoverageDebt?: boolean; failSafeMode?: boolean } = {}) {
+		RulesEngine.prototype.runAll = function stubRulesRunAll(options: RulesEngineRunOptions = {}) {
+			input.ruleOptions?.(options)
 			return input.ruleDiagnostics ?? []
 		}
 		TestRunner.prototype.summarizeInventory = function stubInventory() {
@@ -47,12 +53,12 @@ export class LLLTSTest {
 		TestRunner.prototype.resolveTestPath = function stubResolveTestPath(testPath: string) {
 			return testPath
 		}
-		TestRunner.prototype.runAll = async function stubRunAll(testTimeoutMs = 30000, testPath: string | null = null) {
-			input.testRunner?.(testTimeoutMs, testPath)
+		TestRunner.prototype.runAll = async function stubRunAll(testTimeoutMs = 30000, testPaths: readonly string[] | null = null) {
+			input.testRunner?.(testTimeoutMs, testPaths)
 			return { diagnostics: [], reports: [] }
 		}
 		ClientTunnelRunner.prototype.run = async function stubTunnelRun(
-			runInput: { url: string; headed: boolean; timeoutMs: number; testTimeoutMs?: number; testPath?: string | null; projectRoot: string }
+			runInput: StubTunnelRunInput
 		) {
 			if (!input.tunnelRunner) {
 				throw new Error("Unexpected tunnel runner invocation in this test")
@@ -144,13 +150,13 @@ export class LLLTSTest {
 	static async testTimeoutIsForwardedToNodeRunner(scenario: ScenarioParameter): Promise<void> {
 		const assert: AssertFn = scenario.assert
 		let observedTimeoutMs = 0
-		let observedTestPath: string | null = null
+		let observedTestPaths: readonly string[] | null = null
 		await this.withCompileStubs(
 			{
 				hasBehavioralTests: false,
-				testRunner: (testTimeoutMs, testPath) => {
+				testRunner: (testTimeoutMs, testPaths) => {
 					observedTimeoutMs = testTimeoutMs
-					observedTestPath = testPath
+					observedTestPaths = testPaths
 				}
 			},
 			async () => {
@@ -165,7 +171,106 @@ export class LLLTSTest {
 			}
 		)
 		assert(observedTimeoutMs === 10000, "Test timeout flag should be forwarded into the Node test runner")
-		assert(observedTestPath === "src/Selected.test.lll.ts", "Test path flag should be forwarded into the Node test runner")
+		assert(
+			(observedTestPaths ?? []).join(",") === "src/Default.test.lll.ts,src/Selected.test.lll.ts",
+			"Repeating --testPath should add each file to the run rather than replacing the previous one"
+		)
+	}
+
+	@Scenario("One --testPath flag may carry several comma-separated files")
+	static async testPathAcceptsCommaSeparatedFiles(scenario: ScenarioParameter): Promise<void> {
+		const assert: AssertFn = scenario.assert
+		let observedTestPaths: readonly string[] | null = null
+		await this.withCompileStubs(
+			{
+				hasBehavioralTests: false,
+				testRunner: (_testTimeoutMs, testPaths) => {
+					observedTestPaths = testPaths
+				}
+			},
+			async () => {
+				const result = await LLLTS.main([
+					...this.baseCompileArgs(),
+					"--testPath", "src/A.test.lll.ts, src/B.test.lll.ts"
+				])
+				assert(result.mode === "compile" && result.exitCode === 0, "Comma-separated test paths should compile")
+			}
+		)
+		assert(
+			(observedTestPaths ?? []).join(",") === "src/A.test.lll.ts,src/B.test.lll.ts",
+			"Both comma-separated paths should reach the Node test runner, trimmed"
+		)
+	}
+
+	@Scenario("A file named twice across flags is only run once")
+	static async testPathDeduplicatesRepeatedFiles(scenario: ScenarioParameter): Promise<void> {
+		const assert: AssertFn = scenario.assert
+		let observedTestPaths: readonly string[] | null = null
+		await this.withCompileStubs(
+			{
+				hasBehavioralTests: false,
+				testRunner: (_testTimeoutMs, testPaths) => {
+					observedTestPaths = testPaths
+				}
+			},
+			async () => {
+				await LLLTS.main([
+					...this.baseCompileArgs(),
+					"--testPath", "src/A.test.lll.ts",
+					"--testPath", "src/A.test.lll.ts,src/B.test.lll.ts"
+				])
+			}
+		)
+		assert(
+			(observedTestPaths ?? []).join(",") === "src/A.test.lll.ts,src/B.test.lll.ts",
+			"A file requested twice should be collapsed into a single run entry"
+		)
+	}
+
+	@Scenario("--testPath narrows rule diagnostics to the requested file and its host")
+	static async testPathNarrowsRuleDiagnostics(scenario: ScenarioParameter): Promise<void> {
+		const assert: AssertFn = scenario.assert
+		let observedScope: TargetFileScope | null | undefined = undefined
+		await this.withCompileStubs(
+			{
+				hasBehavioralTests: false,
+				ruleOptions: options => {
+					observedScope = options.targetScope ?? null
+				}
+			},
+			async () => {
+				await LLLTS.main([...this.baseCompileArgs(), "--testPath", "src/Selected.test.lll.ts"])
+			}
+		)
+		const scope = observedScope as TargetFileScope | null | undefined
+		assert(scope !== undefined && scope !== null, "A targeted run should hand the rules engine a file scope")
+		const projectRoot = path.dirname(path.resolve("./tsconfig.json"))
+		assert(
+			scope?.includes(path.join(projectRoot, "src/Selected.test.lll.ts")) === true,
+			"The requested test file should stay inside the narrowed scope"
+		)
+		assert(
+			scope?.includes(path.join(projectRoot, "src/Unrelated.lll.ts")) === false,
+			"Files the run was not asked about should fall outside the narrowed scope"
+		)
+	}
+
+	@Scenario("An untargeted run keeps reporting the whole project")
+	static async untargetedRunKeepsWholeProject(scenario: ScenarioParameter): Promise<void> {
+		const assert: AssertFn = scenario.assert
+		let observedScope: TargetFileScope | null | undefined = undefined
+		await this.withCompileStubs(
+			{
+				hasBehavioralTests: false,
+				ruleOptions: options => {
+					observedScope = options.targetScope ?? null
+				}
+			},
+			async () => {
+				await LLLTS.main([...this.baseCompileArgs()])
+			}
+		)
+		assert(observedScope === null, "A run without --testPath should not narrow the rules engine")
 	}
 
 	@Scenario("Coverage debt warning keeps compile successful and prints success footer")
@@ -894,7 +999,7 @@ export class LLLTSTest {
 		const input = scenario.input
 		const assert: AssertFn = scenario.assert
 		const waitFor: WaitForFn = scenario.waitFor
-		const calls: Array<{ url: string; headed: boolean; timeoutMs: number; testTimeoutMs?: number; testPath?: string | null; projectRoot: string }> = []
+		const calls: StubTunnelRunInput[] = []
 		await this.withCompileStubs(
 			{
 				hasBehavioralTests: true,
@@ -922,7 +1027,10 @@ export class LLLTSTest {
 		assert(calls[0].headed === true, "Headed flag should be forwarded into tunnel runner")
 		assert(calls[0].timeoutMs === 1234, "Timeout flag should be forwarded into tunnel runner")
 		assert(calls[0].testTimeoutMs === 40000, "Test timeout flag should be forwarded into tunnel runner")
-		assert(calls[0].testPath === "src/BehavioralSuite.test.lll.ts", "Test path flag should be forwarded into tunnel runner")
+		assert(
+			(calls[0].testPaths ?? []).join(",") === "src/BehavioralSuite.test.lll.ts",
+			"Test path flag should be forwarded into tunnel runner"
+		)
 		assert(calls[0].projectRoot === process.cwd(), "Project root should be forwarded into tunnel runner")
 	}
 

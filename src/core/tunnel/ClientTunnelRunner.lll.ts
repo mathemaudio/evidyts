@@ -76,7 +76,7 @@ export class ClientTunnelRunner {
 				lastProgressContext = progressContext
 			})
 			await this.exposeScreenshotBinding(page, input.projectRoot)
-			const automaticUrl = this.buildAutomaticTunnelUrl(input.url, scenarioTimeoutMs, input.testPath, shardIndex, shardCount)
+			const automaticUrl = this.buildAutomaticTunnelUrl(input.url, scenarioTimeoutMs, input.testPaths, shardIndex, shardCount)
 			this.attachConsoleErrorListeners(page, consoleErrors, () => currentPhase)
 			phaseMarks.push(Date.now())
 
@@ -430,7 +430,7 @@ export class ClientTunnelRunner {
 	private buildAutomaticTunnelUrl(
 		url: string,
 		stepTimeoutMs: number,
-		testPath?: string | null,
+		testPaths?: readonly string[] | null,
 		shardIndex = 0,
 		shardCount = 1
 	): string {
@@ -438,6 +438,7 @@ export class ClientTunnelRunner {
 		const step_timeout_url_key = "stepTimeoutMs"
 		const test_path_url_key = "testPath"
 		const shardQuery = shardCount > 1 ? `&shardIndex=${String(shardIndex)}&shardCount=${String(shardCount)}` : ""
+		const selectedPaths = (testPaths ?? []).filter(testPath => testPath.length > 0)
 		try {
 			const parsedUrl = new URL(url)
 			parsedUrl.searchParams.set(automatic_url_key, "true")
@@ -446,15 +447,15 @@ export class ClientTunnelRunner {
 				parsedUrl.searchParams.set("shardIndex", String(shardIndex))
 				parsedUrl.searchParams.set("shardCount", String(shardCount))
 			}
-			if (typeof testPath === "string" && testPath.length > 0) {
-				parsedUrl.searchParams.set(test_path_url_key, testPath)
+			for (const testPath of selectedPaths) {
+				parsedUrl.searchParams.append(test_path_url_key, testPath)
 			}
 			return parsedUrl.toString()
 		} catch {
 			const separator = url.includes("?") ? "&" : "?"
-			const testPathQuery = typeof testPath === "string" && testPath.length > 0
-				? `&${test_path_url_key}=${encodeURIComponent(testPath)}`
-				: ""
+			const testPathQuery = selectedPaths
+				.map(testPath => `&${test_path_url_key}=${encodeURIComponent(testPath)}`)
+				.join("")
 			return `${url}${separator}${automatic_url_key}=true&${step_timeout_url_key}=${stepTimeoutMs}${shardQuery}${testPathQuery}`
 		}
 	}

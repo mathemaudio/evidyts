@@ -4,6 +4,7 @@ import { Spec } from "../public/lll.lll"
 import { BreadthRuleLimits } from "../rules/limits/BreadthRuleLimits"
 import { DiagnosticObject } from "./DiagnosticObject"
 import { Severity } from "./Severity"
+import type { ResultReporterPrintOptions } from "./ResultReporterPrintOptions"
 import { RuleCode } from "./rulesEngine/RuleCode"
 
 @Spec("Formats and prints diagnostics to the console.")
@@ -69,11 +70,12 @@ export class ResultReporter {
 	}
 
 	@Spec("Pretty prints results in grouped format without ANSI colors.")
-	public print(results: DiagnosticObject[], options: { suppressSuccessMessage?: boolean } = {}) {
+	public print(results: DiagnosticObject[], options: ResultReporterPrintOptions = {}) {
 		const suppressSuccessMessage = options.suppressSuccessMessage === true
+		const scopeNote = options.scopeNote ?? null
 		if (results.length === 0) {
 			if (!suppressSuccessMessage) {
-				console.log("✅ No issues found.")
+				console.log(ResultReporter.buildSuccessMessage(scopeNote, false))
 			}
 			return
 		}
@@ -94,8 +96,21 @@ export class ResultReporter {
 
 		// Affirm OK status whenever compile has no errors, even if warnings/notices exist.
 		if (!hasErrors && !suppressSuccessMessage) {
-			console.log("\n✅ No issues found.")
+			console.log(`\n${ResultReporter.buildSuccessMessage(scopeNote, true)}`)
 		}
+	}
+
+	// A clean targeted run says nothing about the files it skipped, so the success line names what it
+	// actually checked instead of letting the reader take it for the whole project.
+	@Spec("Builds the success line, naming the checked files when the run was narrowed to some of them.")
+	private static buildSuccessMessage(scopeNote: string | null, hasReportedIssues: boolean): string {
+		if (scopeNote === null || scopeNote.length === 0) {
+			return "✅ No issues found."
+		}
+		const outcome = hasReportedIssues
+			? `✅ No errors in ${scopeNote}`
+			: `✅ No issues found in ${scopeNote}`
+		return `${outcome}. Other files were not checked in this targeted run.`
 	}
 
 	@Spec("Prints grouped diagnostics with optional forced severity.")

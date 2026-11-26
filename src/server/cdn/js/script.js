@@ -742,10 +742,18 @@
       __publicField(this, "terminalPopup", null);
       __publicField(this, "terminalPopupBody", null);
       __publicField(this, "terminalPopupClose", null);
+      // Set only when this shard splits one file's scenarios rather than splitting the file list.
+      __publicField(this, "scenarioShard", null);
       const configuredTests = Array.isArray(config.tests) ? config.tests.map((testPath) => String(testPath ?? "")) : [];
-      const selectedTestPath = this.getConfiguredTestPath();
-      const chosenTests = selectedTestPath === null ? configuredTests : configuredTests.filter((testPath) => testPath === selectedTestPath);
-      this.tests = this.applyShardFilter(chosenTests);
+      const selectedTestPaths = this.getConfiguredTestPaths();
+      const chosenTests = selectedTestPaths === null ? configuredTests : configuredTests.filter((testPath) => selectedTestPaths.has(testPath));
+      const shard = this.getConfiguredShard();
+      if (shard !== null && chosenTests.length < shard.count) {
+        this.tests = chosenTests;
+        this.scenarioShard = shard;
+      } else {
+        this.tests = this.applyShardFilter(chosenTests);
+      }
       this.openByDefault = !!config.openByDefault;
     }
     getVersionLabel() {
@@ -979,6 +987,13 @@
       }
       return testPaths.filter((_testPath, index) => index % shard.count === shard.index);
     }
+    applyScenarioShardFilter(scenarios) {
+      const shard = this.scenarioShard;
+      if (shard === null) {
+        return scenarios;
+      }
+      return scenarios.filter((_scenario, index) => index % shard.count === shard.index);
+    }
     getConfiguredShard() {
       try {
         const params = new URL(window.location.href).searchParams;
@@ -992,10 +1007,10 @@
         return null;
       }
     }
-    getConfiguredTestPath() {
+    getConfiguredTestPaths() {
       try {
-        const testPath = new URL(window.location.href).searchParams.get("testPath")?.trim() ?? "";
-        return testPath.length > 0 ? testPath : null;
+        const requested = new URL(window.location.href).searchParams.getAll("testPath").flatMap((value) => value.split(",")).map((value) => value.trim()).filter((value) => value.length > 0);
+        return requested.length > 0 ? new Set(requested) : null;
       } catch {
         return null;
       }
@@ -1287,7 +1302,7 @@
       const selectedPath = String(testPath ?? "");
       const runContext = {
         selectedPath,
-        selectedScenarios: this.scenarioApi.getScenariosForTest(this.config, selectedPath),
+        selectedScenarios: this.applyScenarioShardFilter(this.scenarioApi.getScenariosForTest(this.config, selectedPath)),
         stepTimeoutMs: this.getEffectiveStepTimeoutMs(),
         loadToken: 0,
         activeTestClass: null,

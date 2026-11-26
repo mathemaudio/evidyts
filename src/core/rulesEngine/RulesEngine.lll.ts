@@ -28,6 +28,8 @@ import { FileVariantSupport } from "../variants/FileVariantSupport.lll"
 import { ProjectInitiator } from "../ProjectInitiator.lll"
 import { RuleCode } from "./RuleCode"
 import type { RuleContext } from "./RuleContext"
+import type { RulesEngineRunOptions } from "./RulesEngineRunOptions"
+import type { TargetFileScope } from "./TargetFileScope.lll"
 
 @Spec("Loads and executes all rules against project files.")
 export class RulesEngine {
@@ -36,10 +38,11 @@ export class RulesEngine {
 	}
 
 	@Spec("Executes all registered rules and returns diagnostics.")
-	public runAll(options: { skipTestRules?: boolean; skipTestCoverageDebt?: boolean; failSafeMode?: boolean } = {}): DiagnosticObject[] {
+	public runAll(options: RulesEngineRunOptions = {}): DiagnosticObject[] {
 		const skipTestRules = options.skipTestRules === true
 		const skipTestCoverageDebt = options.skipTestCoverageDebt === true
 		const failSafeMode = options.failSafeMode === true
+		const targetScope = options.targetScope ?? null
 		const files = this.loader.getFiles()
 		const context: RuleContext = {
 			projectRootDir: this.loader.getProjectRootDir(),
@@ -78,6 +81,11 @@ export class RulesEngine {
 			if (filePath.endsWith(".old.ts") || filePath.endsWith(".d.old.ts") || filePath.endsWith("/lll.lll.ts")) {
 				continue
 			}
+			// A run asked about one file answers about that file; diagnostics from everything else it
+			// happened to load are noise the caller did not ask for and cannot act on right now.
+			if (targetScope !== null && !targetScope.includes(filePath)) {
+				continue
+			}
 			for (const rule of rules) {
 				try {
 					all.push(...rule.run(file, context))
@@ -92,22 +100,25 @@ export class RulesEngine {
 		}
 		}
 		if (!skipTestRules && failSafeMode) {
-			all.push(...this.computeFailSafeCompanionRequirements())
+			all.push(...this.computeFailSafeCompanionRequirements(targetScope))
 		}
-		if (!skipTestCoverageDebt && !failSafeMode) {
+		// Coverage debt is a whole-project percentage, so a narrowed run would state it over files it
+		// never linted. The untargeted run is the one that reports it.
+		if (!skipTestCoverageDebt && !failSafeMode && targetScope === null) {
 			all.push(...this.computeTestCoverage())
 		}
 		return all
 	}
 
 	@Spec("Requires both supported companion test files for every primary class when fail-safe mode is active.")
-	private computeFailSafeCompanionRequirements(): DiagnosticObject[] {
+	private computeFailSafeCompanionRequirements(targetScope: TargetFileScope | null = null): DiagnosticObject[] {
 		const diagnostics: DiagnosticObject[] = []
 		const files = this.loader.getFiles()
 
 		for (const file of files) {
 			const filePath = file.getFilePath()
 			if (this.shouldIgnore(filePath)) continue
+			if (targetScope !== null && !targetScope.includes(filePath)) continue
 
 			const variant = FileVariantSupport.getVariantForFile(filePath)
 			if (!variant || variant.isTest) continue

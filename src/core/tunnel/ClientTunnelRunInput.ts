@@ -4,7 +4,7 @@ export type ClientTunnelRunInput = {
 	timeoutMs: number
 	testTimeoutMs?: number
 	scenarioTimeoutMs?: number
-	testPath?: string | null
+	testPaths?: readonly string[] | null
 	shardCount?: number
 	projectRoot: string
 }

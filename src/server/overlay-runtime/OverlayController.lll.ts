@@ -62,14 +62,24 @@ export class OverlayController {
 	private terminalPopup: HTMLElement | null = null
 	private terminalPopupBody: HTMLElement | null = null
 	private terminalPopupClose: HTMLButtonElement | null = null
+	// Set only when this shard splits one file's scenarios rather than splitting the file list.
+	private scenarioShard: { index: number, count: number } | null = null
 
 	public constructor(private readonly config: Record<string, unknown>) {
 		const configuredTests = Array.isArray(config.tests) ? config.tests.map(testPath => String(testPath ?? "")) : []
-		const selectedTestPath = this.getConfiguredTestPath()
-		const chosenTests = selectedTestPath === null
+		const selectedTestPaths = this.getConfiguredTestPaths()
+		const chosenTests = selectedTestPaths === null
 			? configuredTests
-			: configuredTests.filter(testPath => testPath === selectedTestPath)
-		this.tests = this.applyShardFilter(chosenTests)
+			: configuredTests.filter(testPath => selectedTestPaths.has(testPath))
+		const shard = this.getConfiguredShard()
+		// Striding over files leaves shards empty when there are fewer files than shards, which a targeted run naming
+		// one file still hits. In that case every shard keeps the file and strides over its scenarios instead.
+		if (shard !== null && chosenTests.length < shard.count) {
+			this.tests = chosenTests
+			this.scenarioShard = shard
+		} else {
+			this.tests = this.applyShardFilter(chosenTests)
+		}
 		this.openByDefault = !!config.openByDefault
 	}
 
@@ -359,6 +369,17 @@ export class OverlayController {
 		return testPaths.filter((_testPath, index) => index % shard.count === shard.index)
 	}
 
+	private applyScenarioShardFilter(
+		scenarios: Array<{ methodName: string, title: string }>
+	): Array<{ methodName: string, title: string }> {
+		const shard = this.scenarioShard
+		if (shard === null) {
+			return scenarios
+		}
+		// Same reasoning as the file stride: every shard sees the identical ordered list, so a stride needs no coordination.
+		return scenarios.filter((_scenario, index) => index % shard.count === shard.index)
+	}
+
 	private getConfiguredShard(): { index: number, count: number } | null {
 		try {
 			const params = new URL(window.location.href).searchParams
@@ -373,10 +394,14 @@ export class OverlayController {
 		}
 	}
 
-	private getConfiguredTestPath(): string | null {
+	private getConfiguredTestPaths(): Set<string> | null {
 		try {
-			const testPath = new URL(window.location.href).searchParams.get("testPath")?.trim() ?? ""
-			return testPath.length > 0 ? testPath : null
+			const requested = new URL(window.location.href).searchParams
+				.getAll("testPath")
+				.flatMap(value => value.split(","))
+				.map(value => value.trim())
+				.filter(value => value.length > 0)
+			return requested.length > 0 ? new Set(requested) : null
 		} catch {
 			return null
 		}
@@ -692,7 +717,7 @@ export class OverlayController {
 		const selectedPath = String(testPath ?? "")
 		const runContext: OverlayRunContext = {
 			selectedPath,
-			selectedScenarios: this.scenarioApi.getScenariosForTest(this.config, selectedPath),
+			selectedScenarios: this.applyScenarioShardFilter(this.scenarioApi.getScenariosForTest(this.config, selectedPath)),
 			stepTimeoutMs: this.getEffectiveStepTimeoutMs(),
 			loadToken: 0,
 			activeTestClass: null,

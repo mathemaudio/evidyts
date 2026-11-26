@@ -290,7 +290,7 @@ export class AppTest2 {
 		assert(diagnostic.message.includes('Condition was not met within 15ms: custom timeout context'), 'Expected waitFor timeout message to include custom context')
 	}
 
-	@Scenario('sizes browser shards by test file and announces the scenario count they will cover')
+	@Scenario('sizes browser shards by the unit a run can be split into and announces the scenario count they will cover')
 	static async plansBrowserShards(subjectFactory: SubjectFactory<unknown>, scenario: ScenarioParameter): Promise<void> {
 		const assert: AssertFn = scenario.assert
 		const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lllts-test-runner-tunnel-'))
@@ -353,9 +353,11 @@ export class BoardTest {
 				`Expected an unrequested tunnel run to stay serial and still count its scenarios, got: ${lines.join(' | ')}`
 			)
 
+			// One file cannot be split by file, so the request is honoured by splitting that file's scenarios instead.
+			// Without this, a targeted single-file run could never use the workers it was given.
 			assert(
-				requested === 1,
-				'Expected an explicit worker request to stay clamped to the number of shardable test files'
+				requested === 2,
+				`Expected a single-file run to be shardable by scenario, got ${String(requested)}`
 			)
 		} finally {
 			fs.rmSync(tempRoot, { recursive: true, force: true })
