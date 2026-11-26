@@ -52,10 +52,17 @@ export class LineWidthMeasurement {
 	private static buildLiteralMask(sourceFile: SourceFile, length: number): Uint8Array {
 		const mask = new Uint8Array(length)
 
-		for (const kind of [SyntaxKind.StringLiteral, SyntaxKind.NoSubstitutionTemplateLiteral, SyntaxKind.RegularExpressionLiteral]) {
+		for (const kind of [SyntaxKind.StringLiteral, SyntaxKind.NoSubstitutionTemplateLiteral]) {
 			for (const node of sourceFile.getDescendantsOfKind(kind)) {
 				LineWidthMeasurement.maskRange(mask, node.getStart() + 1, node.getEnd() - 1)
 			}
+		}
+
+		for (const node of sourceFile.getDescendantsOfKind(SyntaxKind.RegularExpressionLiteral)) {
+			const start = node.getStart()
+			// Flags follow the final slash; it is not necessarily the last character.
+			const closingSlash = node.getText().lastIndexOf("/")
+			LineWidthMeasurement.maskRange(mask, start + 1, start + closingSlash)
 		}
 
 		// Template spans are masked piece by piece so that ${...} expressions keep counting as code.

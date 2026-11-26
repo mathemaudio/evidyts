@@ -106,14 +106,13 @@ export class NoSwitchFallthroughRule {
 
 			if (Node.isTryStatement(current)) {
 				const finallyBlock = current.getFinallyBlock()
-				if (finallyBlock !== undefined) {
-					return blockTerminates(finallyBlock)
+				if (finallyBlock !== undefined && blockTerminates(finallyBlock)) {
+					return true
 				}
-				const catchClause = current.getCatchClause()
-				if (catchClause === undefined) {
-					return false
-				}
-				return blockTerminates(current.getTryBlock()) && blockTerminates(catchClause.getBlock())
+				// A finally block that completes normally preserves the pending exit.
+				const handler = current.getCatchClause()
+				return blockTerminates(current.getTryBlock())
+					&& (handler === undefined || blockTerminates(handler.getBlock()))
 			}
 
 			return false
