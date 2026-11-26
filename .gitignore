@@ -31,3 +31,7 @@ llm-raw-stream.txt
 .lll/snapshots
 
 .lll/logs/prompts.jsonl
+
+.lll/parallel-work-metrics.json
+.lll/runtime-location.json
+.lll/permissions.json
