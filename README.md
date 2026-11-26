@@ -187,6 +187,16 @@ fail-safe scenario suite. They test the real runtime across generated inputs; th
 property for all inputs. Keep the laws independent of implementation details and check that they
 reject known-bad behavior. Normal regression, integration, and browser scenarios are still useful.
 
+EvidyTS applies this to its own compiler sources: `pnpm run lll-check-verbose` runs the compiler's
+law companions alongside its scenario suites and prints each passing law. To work on just one
+compiler class, build first, then target its law file from the `lllts` package:
+
+```sh
+pnpm run build
+./bin/evidyts --project tsconfig.json --entry src/LLLTS.lll.ts --noEmit --verbose \
+  --testPath src/rules/formatting/LineWidthMeasurement.laws.lll.ts
+```
+
 ### Coverage Debt
 
 EvidyTS computes coverage over primary classes. A class currently counts as covered when it has a
